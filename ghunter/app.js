@@ -1,6 +1,6 @@
 const demo=null;
 const $=s=>document.querySelector(s),root=$('#root'),sheet=$('#sheet'),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;'),norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),date=s=>s?s.split('-').reverse().join('/'):'Sem data',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
-const stages=['Agendamento','Pós-reunião','Negociação','Retomada','Estruturação','Implantação','Em operação','Recusada'],group=r=>stages.slice(5,7).includes(r.stage)?'Fechadas':r.stage==='Recusada'?'Recusadas':'Em aberto',pages=['Visão geral','Carteira','Agenda','Entrevistas','Resultados','Produção','Relatórios'],num=r=>String(r.id).padStart(2,'0'),opts=(arr,v)=>arr.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x||'Não informado')}</option>`).join('');
+const stages=['Agendamento','Pós-reunião','Negociação','Retomada','Estruturação','Implantação','Em operação','Recusada'],group=r=>stages.slice(5,7).includes(r.stage)?'Fechadas':r.stage==='Recusada'?'Recusadas':'Em aberto',pages=['Minha rotina','Carteira','Agenda','Entrevistas','Resultados','Produção','Diretoria','Pipeline','Atividades'],num=r=>String(r.id).padStart(2,'0'),opts=(arr,v)=>arr.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x||'Não informado')}</option>`).join('');
 let rows=[],user='',page=0,filter='Todas',query='',segment='Todos os segmentos';
 const base='https://ruibwnajvardznucetcg.supabase.co',pk='sb_publishable_ouaw0CydpWHVYHBA-AFkVQ_dzsqrhdx';
 let account=null,version=0;
@@ -11,23 +11,24 @@ async function req(route,body={},token=''){
 }
 async function api(path,data={}){
  const rpc='/rest/v1/rpc/ghunter_carteira';
- if(path==='load')return {setup:false};
- if(path==='logout'){const a=account;account=null;rows=[];if(a)req('/auth/v1/logout?scope=local',{},a.access_token).catch(()=>{});return {}}
+ if(path==='load')return restore(rpc);
+ if(path==='logout'){const a=account;remember(null);logSearch=logMonth=logState=logType='';account=null;rows=[];if(a)req('/auth/v1/logout?scope=local',{},a.access_token).catch(()=>{});return {}}
  if(path==='login'){
   const a=await req('/auth/v1/token?grant_type=password',{email:data.user.trim().toLowerCase().replace(/@ghunter\.com\.br$/,"@ghunter.invalid"),password:data.password});
   if(a.user.email.endsWith('@ghunter.invalid')&&!a.user.user_metadata?.ghunter_changed)return {change:a};
   const r=await req(rpc,{},a.access_token);
-  account=a;version=r.version;return {user:a.user.email.replace(/@ghunter\.invalid$/,'@ghunter.com.br'),rows:r.registros}
+  account=a;remember(a);version=r.version;return {user:a.user.email.replace(/@ghunter\.invalid$/,'@ghunter.com.br'),rows:r.registros}
  }
  if(!account)throw Error('Entre novamente.');
- if(account.expires_at<=Date.now()/1000+120)account=await req('/auth/v1/token?grant_type=refresh_token',{refresh_token:account.refresh_token});
+ await renew();
  let copy=structuredClone(rows);
  if(copy.some(r=>r.id!==data.id&&norm(r.name)===norm(data.name)))throw Error('Empresa já cadastrada.');
- let r=copy.find(a=>a.id===data.id);
+ let r=copy.find(a=>a.id===data.id);if(r&&data.stage!==r.stage&&r.question===ask(r))data.question=ask(data);
  if(!r){data.id=Math.max(0,...copy.map(a=>a.id))+1;r={history:[]};copy.push(r)}
- let changes=Object.keys(labels).filter(k=>k!=='log'&&data[k]!==r[k]).map(k=>[k,data[k]]);
+ let changes=Object.keys(labels).filter(k=>k!=='log'&&k in data&&String(data[k]??'')!==String(r[k]??'')).map(k=>[k,data[k]]);
+ if(data.events10&&JSON.stringify(data.events10)!==JSON.stringify(r.events10||[]))changes.push(['events10',data.log]);
  if(!changes.length&&!data.log)return {rows:copy,user};
- r.history.unshift({at:new Date().toISOString(),user,changes,log:data.log});delete data.log;
+ r.history.unshift({at:new Date().toISOString(),user,changes:data.events10?[]:changes,log:data.log});delete data.log;
  Object.assign(r,data);r.rev++;
  const res=await req(rpc,{p_versao:version,p_registros:copy},account.access_token);
  version=res.version;return {user,rows:res.registros}
@@ -73,7 +74,7 @@ function authLayout(){
  form.insertAdjacentHTML('beforeend',`<div class="privacy">${ico('shield')} Acesso individual e restrito</div>`);
 }
 function shell(){
- const navs=['home','bag','date','talk','trend','bar','file'];
+ const navs=['home','bag','date','talk','trend','bar','file','trend','talk'];
  document.querySelectorAll('nav button').forEach((b,i)=>{b.insertAdjacentHTML('afterbegin',ico(navs[i]));if(page===i){b.setAttribute('aria-current','page');b.parentElement.scrollLeft=b.offsetLeft-70}});
  const tools=$('.title .flex');
  tools.querySelector('[data-page]').innerHTML=ico('file')+'Relatório';
@@ -124,7 +125,7 @@ const won=rows.filter(signed),producers=won.filter(active),queue=rows.filter(r=>
  const total=rows.length,volume=rows.some(r=>book(r)[period]),pctN=n=>total?n*100/total:0;
  const kpis=[['bag','Carteira',total,'Empresas cadastradas','Todas'],['talk','Em aberto',open.length,open.filter(r=>r.stage==='Negociação').length+' em negociação','Em aberto'],['check','Fechadas',won.length,won.filter(r=>r.stage==='Em operação').length+' em operação','Fechadas'],['trend','Conversão',pct(won.length,won.length+lost.length),won.length+' de '+(won.length+lost.length)+' decisões','Todas']];
  return `<div class="boardstats">${kpis.map(([i,t,n,d,f],j)=>`<button class="kpi" data-filter="${f}"><span>${ico(i)}${t}</span><strong>${n}</strong><small>${d}</small></button>`).join('')}</div>
- <div class="split7"><section class="card agenda7"><div class="flex"><h2>Próximas ações</h2><button class="link push" data-page="2">Ver agenda ${ico('arrow')}</button></div>
+ ${alerts10()}<div class="split7"><section class="card agenda7"><div class="flex"><h2>Próximas ações</h2><button class="link push" data-page="2">Ver agenda ${ico('arrow')}</button></div>
  ${queue.slice(0,4).map(r=>`<button class="task" data-id="${r.id}"><span class="initial">${esc(r.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</span><span class="tasktxt">${esc(r.name)}<small>${esc(priority(r)[2])}</small></span><span class="push pill ${late(r)?'urgent':''}">${esc(r.due?date(r.due).slice(0,5):priority(r)[1])}</span></button>`).join('')||'<p class="dim">Nenhuma ação agendada.</p>'}</section>
  <section class="card share7"><h2>Carteira por situação</h2><div class="ring7" style="--a:${pctN(open.length)}%;--b:${pctN(open.length+won.length)}%"><div><strong>${total}</strong>empresas</div></div>
  ${[['Em aberto',open.length],['Fechadas',won.length],['Recusadas',lost.length]].map(([s,n])=>`<button data-filter="${s}"><i></i>${s}<b class="push">${n}</b><small>${pct(n,total)}</small></button>`).join('')}</section></div>
@@ -206,7 +207,7 @@ function dossier(r){
 }
 
 function report(){
-let a=rows.filter(r=>(geo==='Brasil'||ufOf(r)===geo)&&(kind==='Todos'||channelOf(r)===kind)),won=a.filter(signed),open=a.filter(openDeal),loss=a.filter(r=>r.stage==='Recusada'),waiting=won.filter(r=>!active(r)),vol=amount(a,period),qty=sum(a,r=>sales(r)[0]),logged=a.filter(r=>book(r)[period]).length,valued=open.filter(potential),places=new Set(a.map(ufOf).filter(u=>u!=='Sem UF')).size,unknown=a.filter(r=>ufOf(r)==='Sem UF').length,ratio=pct(won.length,won.length+loss.length),losses=distribution(loss,r=>r.reason||'Sem motivo informado'),blocks=distribution([...open,...waiting],r=>r.block||'A definir'),lateCount=a.filter(late).length;
+let a=rows.filter(r=>(geo==='Brasil'||ufOf(r)===geo)&&(kind==='Todos'||channelOf(r)===kind)),won=a.filter(signed),open=a.filter(openDeal),loss=a.filter(r=>r.stage==='Recusada'),waiting=won.filter(r=>!active(r)),vol=amount(a,period),qty=sum(a,r=>sales(r)[0]),logged=a.filter(r=>book(r)[period]).length,valued=open.filter(potential),places=new Set(a.map(ufOf).filter(u=>u!=='Sem UF')).size,unknown=a.filter(r=>ufOf(r)==='Sem UF').length,ratio=pct(won.length,won.length+loss.length),losses=distribution(loss,r=>r.reason||'Sem motivo informado'),blocks=distribution([...open,...waiting],r=>r.block||'A definir'),lateCount=allEvents(a).filter(late).length;
 let focus=a.filter(r=>priority(r)[0]<5).sort((x,y)=>priority(x)[0]-priority(y)[0]||(x.due||'z').localeCompare(y.due||'z')||potential(y)-potential(x)).slice(0,3)
 const scope=geo+' • '+(kind==='Todos'?'Todos os canais':kind)+' • '+monthName(period);
 const text1=a.length?`A carteira reúne ${a.length} ${a.length===1?'empresa':'empresas'} em ${places} ${places===1?'estado':'estados'}${unknown?' ('+unknown+' sem UF)':''}. ${won.length} ${won.length===1?'parceria fechada':'parcerias fechadas'}, ${loss.length} ${loss.length===1?'recusa':'recusas'} e ${open.length} em aberto. ${ratio==='—'?'Ainda não há decisões para calcular a conversão.':'A conversão entre as decisões é de '+ratio+'.'}`:'Nenhuma empresa corresponde aos filtros selecionados.';
@@ -215,14 +216,14 @@ const text3=valued.length?`O potencial mensal estimado é de ${currency(totPot(a
 const text4=`Em operação: ${won.filter(r=>r.stage==='Em operação').length}. Em implantação: ${won.filter(r=>r.stage==='Implantação').length}. Sem venda lançada no sistema: ${waiting.length}. Ações vencidas com data: ${lateCount}. `+(loss.length?'Motivos de recusa registrados: '+losses.map(([k,n])=>k+' ('+n+')').join(', ')+'.':'Não há recusas neste recorte.');
 const action=r=>r.name+' — '+priority(r)[2]+' • '+(r.owner||r.block||'Responsável a definir')+' • '+date(r.due);
 const note='Fonte: radar de 07/12/2026 e atualizações no Ghunter. A produção considera o mês selecionado. As demais métricas refletem o cadastro na data da consulta. Sem lançamento não significa venda zero.';
-const insights=learn(a);const plain=['GHUNTER | Gestão de parceiros'+(demo?' • DADOS FICTÍCIOS':''),scope,text1,text2,text3,text4,'De quem depende o avanço',blocks.map(([k,v])=>k+' • '+v).join('\n')||'Sem pendências','Ações sugeridas',focus.map(action).join('\n')||'Sem ações agendadas.','Diagnóstico e recomendações',...insights.notes,...insights.acts,...insights.goals,note].join('\n\n');
+const insights=learn(a);const plain=['GHUNTER | Gestão de parceiros'+(demo?' • DADOS FICTÍCIOS':''),scope,text1,text2,activityStats(a,period),text3,text4,'De quem depende o avanço',blocks.map(([k,v])=>k+' • '+v).join('\n')||'Sem pendências','Ações sugeridas',focus.map(action).join('\n')||'Sem ações agendadas.','Diagnóstico e recomendações',...insights.notes,...insights.acts,...insights.goals,note].join('\n\n');
 const top=i=>`<div class="rephead"><div class="brand"><em>G</em>hunter</div><span>Gustavo Silva · ${demo?'DADOS FICTÍCIOS':'Uso interno'} · ${date(today())} · 0${i}</span></div>`;
 const counts=[open.length,won.length,loss.length],angles=counts.map(n=>100*n/Math.max(1,a.length));
 const visual=`<article class="paper">${top(1)}<div class="reporttitle"><h1>Desempenho comercial</h1><span>${esc(scope)}</span></div>
 <div class="reportstats">${[['Crédito vendido',logged?br(vol):'—',logged?qty+' cotas':'Sem lançamento'],['Potencial mensal',valued.length?br(totPot(a)):'—',valued.length+' de '+open.length+' com estimativa'],['Conversão',ratio,won.length+' de '+(won.length+loss.length)+' decisões'],['Primeira venda registrada',won.length-waiting.length||'—','de '+won.length+' parcerias']].map(([t,n,s])=>`<div>${t}<b>${n}</b><small>${s}</small></div>`).join('')}</div>
 <div class="two"><section><h2>Carteira atual</h2><div class="donutbox"><div class="donut" style="background:conic-gradient(#be5827 0 ${angles[0]}%,#413b36 0 ${angles[0]+angles[1]}%,#d8c8b3 0)"><b>${a.length}</b></div><div>${['Em aberto','Fechadas','Recusadas'].map((s,i)=>`<p><i style="background:${['#be5827','#413b36','#d8c8b3'][i]}"></i>${s} <b>${counts[i]}</b></p>`).join('')}</div></div></section>
 <section><h2>Crédito vendido em seis meses</h2>${chart(a)}<small>Valores em R$ · Traço indica ausência de lançamento.</small></section></div>
-<div class="story"><h2>Resumo executivo</h2><p>${esc(text1)} ${esc(text2)}</p><p>${esc(text3)} ${esc(text4)}</p></div><small>${esc(note)}</small></article>
+<div class="story"><h2>Resumo executivo</h2><p>${esc(activityStats(a,period))}</p><p>${esc(text1)} ${esc(text2)}</p><p>${esc(text3)} ${esc(text4)}</p></div><small>${esc(note)}</small></article>
 <article class="paper">${top(2)}<div class="reporttitle"><h1>Territórios e prioridades</h1><span>${esc(scope)}</span></div>
 <div class="two geography"><section><h2>${measure} por UF</h2>${region(a)}<small>Malha do IBGE · ${places} UFs com empresas · ${unknown} sem UF</small></section>
 <section><h2>Etapas em aberto</h2>${graph(distribution(open,r=>r.stage))}<hr><h2>De quem depende o avanço?</h2>${graph(blocks)}<small>Inclui oportunidades abertas e parceiros sem venda lançada.</small></section></div>
@@ -254,8 +255,8 @@ const newMeet='<a class="meet8" target="_blank" rel="noopener noreferrer" href="
 function calendar(data){
  const container=$('#cal8'),month=chosen.slice(0,7),first=new Date(month+'-01T12:00:00'),yr=first.getFullYear(),mo=first.getMonth(),now=today();
  const key=n=>month+'-'+String(n).padStart(2,'0'),fmt=(d,o)=>d.toLocaleDateString('pt-BR',o);
- const items=data.filter(r=>r.due===chosen),counts=new Map();
- for(const r of data)if(r.due)counts.set(r.due,1+(counts.get(r.due)||0));
+ const evs=allEvents(data),items=evs.filter(r=>r.due===chosen),counts=new Map();
+ for(const r of evs)if(r.due)counts.set(r.due,1+(counts.get(r.due)||0));
  const cells=Array.from({length:new Date(yr,mo+1,0).getDate()},(_,i)=>{
  const d=key(i+1),n=counts.get(d)||0;
  return `<button data-day="${d}" style="${i?'':'grid-column:'+(first.getDay()+1)}" aria-label="${date(d)}, ${n} ações" aria-pressed="${d===chosen}" class="${d===now?'now8':''}">${i+1}${n?'<sup>'+n+'</sup>':''}</button>`
@@ -263,8 +264,8 @@ function calendar(data){
  container.innerHTML=`<div class="month8"><div class="flex"><h2>${fmt(first,{month:'long',year:'numeric'})}</h2><button class="push" data-m="-1" aria-label="Mês anterior">‹</button><button data-day="${now}">Hoje</button><button data-m="1" aria-label="Próximo mês">›</button></div>
  <div class="days8">${'Dom Seg Ter Qua Qui Sex Sáb'.split(' ').map(w=>'<b>'+w+'</b>').join('')}${cells}</div><small>Os números em destaque indicam quantas ações há no dia.</small></div>
  <div class="day8"><div class="tag">Agenda do dia · Brasília</div><h2>${fmt(new Date(chosen+'T12:00:00'),{weekday:'long',day:'numeric',month:'long'})}</h2>
- <div class="events8">${items.map(r=>`<div><button data-id="${r.id}"><small>${esc(r.hour||'Sem horário')}</small><strong>${esc(r.name)}</strong><span>${esc(r.next||'Próxima ação')}</span></button>${validMeet(r.meet)?'<a class="meet8" target="_blank" rel="noopener noreferrer" href="'+esc(r.meet)+'">Entrar na reunião ↗</a>':''}</div>`).join('')||'<p class="dim">Nenhuma ação para este dia com os filtros atuais.</p>'}</div>
- <label>Agendar para uma empresa<select id="pick8"><option value="">Escolha uma empresa</option>${[...rows].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(r=>`<option value="${r.id}">${esc(r.name)}${r.due?' · '+date(r.due):''}</option>`).join('')}</select></label>
+ <div class="events8">${items.map(r=>`<div>${evtBtn(r)}${validMeet(r.meet)?'<a class="meet8" target="_blank" rel="noopener noreferrer" href="'+esc(r.meet)+'">Entrar na reunião ↗</a>':''}</div>`).join('')||'<p class="dim">Nenhuma ação para este dia com os filtros atuais.</p>'}</div>
+ <button class="primary" data-add="new">Novo compromisso</button><label>Alterar próxima ação da ficha<select id="pick8"><option value="">Escolha uma empresa</option>${[...rows].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(r=>`<option value="${r.id}">${esc(r.name)}${r.due?' · '+date(r.due):''}</option>`).join('')}</select></label>
  <div class="actions8">${newMeet}<a class="meet8" href="https://meet.google.com/" target="_blank" rel="noopener noreferrer">Criar para depois ↗</a></div></div>`;
  container.onclick=e=>{
  const b=e.target.closest('[data-day],[data-m]');if(!b)return;
@@ -280,14 +281,14 @@ function calendar(data){
 
 function render(){
 root.innerHTML=`${demo?'<div class="banner">Demonstração • Dados fictícios • Alterações duram até recarregar a página.</div>':''}<header><div class="wrap">${brand}<nav>${pages.map((p,i)=>`<button data-page="${i}" class="${page===i?'on':''}">${p}</button>`).join('')}</nav><span class="push muted">${esc(user)}</span>${demo?'':'<button id="out" class="link">Sair</button>'}</div></header>
-<main><div class="printonly">Ghunter</div><div class="title"><div><div class="tag">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'})}</div><h1>${['Visão geral','Carteira de empresas','Agenda comercial','Entrevistas por empresa','Ganhos e perdas','Ativação e vendas','Relatório executivo'][page]}</h1></div><div class="flex"><button data-page="6" style="display:${page===6?'none':'block'}">Mapa e gráficos</button><button id="print" style="display:${page===6?'none':'block'}">Imprimir / PDF</button><button class="primary" data-id="0">＋ Nova empresa</button></div></div>
-<div id="insights"></div>${page===2?'<section class="card" id="cal8"></section>':''}${page===0?control()+radar(rows):page===5?targets()+production():page===4?radar(rows)+blocks()+reasons():''}<div class="card" ${page>=5?"hidden":""}><div class="flex"><h2>${['Empresas da carteira','Todas as empresas','Próximas ações e pendências','Roteiro de entrevistas','Decisões por empresa'][page]}</h2><span class="push muted" id="count"></span></div>
-<p class="dim">${['Selecione uma empresa para registrar um contato ou alterar a etapa.','O histórico de cada empresa fica disponível na ficha.','As ações com data aparecem primeiro. Abaixo, confira oportunidades em aberto sem data.','Abra uma empresa para registrar a resposta e os próximos passos.','A origem diferencia a avaliação pessoal da justificativa do parceiro.'][page]}</p>
+<main><div class="printonly">Ghunter</div><div class="title"><div><div class="tag">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'})}</div><h1>${['Visão geral','Carteira de empresas','Agenda comercial','Entrevistas por empresa','Ganhos e perdas','Ativação e vendas','Relatório executivo','Pipeline comercial','Atividades comerciais'][page]}</h1></div><div class="flex"><button data-page="6" style="display:${page===6?'none':'block'}">Mapa e gráficos</button><button id="print" style="display:${page===6?'none':'block'}">Imprimir / PDF</button><button class="primary" data-id="0">＋ Nova empresa</button></div></div>
+<div id="insights"></div>${page===2?'<section class="card" id="cal8"></section>':''}${page===7?pipeline():page===8?activities():page===0?control()+radar(rows):page===5?targets()+production():page===4?radar(rows)+blocks()+reasons():''}<div class="card" ${page>=5?"hidden":""}><div class="flex"><h2>${['Empresas da carteira','Todas as empresas','Próximas ações e pendências','Roteiro de entrevistas','Decisões por empresa'][page]}</h2><span class="push muted" id="count"></span></div>
+<p class="dim">${['Selecione uma empresa para registrar um contato ou alterar a etapa.','O histórico de cada empresa fica disponível na ficha.','A lista mostra a primeira pendência de cada empresa. Para editar compromissos, selecione o dia no calendário ou abra Atividades.','Abra uma empresa para registrar a resposta e os próximos passos.','A origem diferencia a avaliação pessoal da justificativa do parceiro.'][page]}</p>
 <div class="tools"><input id="search" placeholder="Buscar por nome ou número" value="${esc(query)}"><select id="filter">${opts(['Todas','Em aberto','Fechadas','Recusadas',...stages,'Sem data','Com data','Negociações sem data','Sem resposta','Respondidas','Sem motivo'],filter)}</select><select id="segment">${opts(['Todos os segmentos',...new Set(rows.flatMap(r=>r.segment.split(' / ')).filter(Boolean))],segment)}</select><button id="clear">Limpar</button></div><div class="scroll" id="list"></div></div><footer class="muted">Ghunter · Base inicial de 07/12/2026 • ${demo?'Prévia local':'Conta individual'}</footer></main>`;
-shell();if(page===6)reportView();if($('#period'))$('#period').onchange=e=>{period=e.target.value||today().slice(0,7);render()};$('#search').oninput=e=>{query=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#segment').onchange=e=>{segment=e.target.value;list()};$('#clear').onclick=()=>go(page);$('#print').onclick=()=>print();if($('#out'))$('#out').onclick=async()=>{sheet.innerHTML='';root.innerHTML='';await api('logout');page=0;query='';filter='Todas';segment='Todos os segmentos';geo='Brasil';kind='Todos';measure='Empresas';period=today().slice(0,7);start({setup:false})};if(page<5)list()}
+shell();wire10();if(page===6)reportView();if($('#period'))$('#period').onchange=e=>{period=e.target.value||today().slice(0,7);render()};$('#search').oninput=e=>{query=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#segment').onchange=e=>{segment=e.target.value;list()};$('#clear').onclick=()=>go(page);$('#print').onclick=()=>print();if($('#out'))$('#out').onclick=async()=>{sheet.innerHTML='';root.innerHTML='';await api('logout');page=0;query='';filter='Todas';segment='Todos os segmentos';geo='Brasil';kind='Todos';measure='Empresas';period=today().slice(0,7);start({setup:false})};if(page<5)list()}
 function list(){
-let data=rows.filter(r=>(page!==4||group(r)!=='Em aberto')&&(page!==3||r.question)&&(page!==2||r.due||r.next||group(r)==='Em aberto'||signed(r)&&!active(r))&&(segment==='Todos os segmentos'||r.segment.split(' / ').includes(segment))&&norm(r.name+' '+num(r)).includes(norm(query.trim()))&&(['Todas',group(r),r.stage].includes(filter)||({'Sem data':!r.due,'Com data':!!r.due,'Negociações sem data':r.stage==='Negociação'&&!r.due,'Sem resposta':pending(r),'Respondidas':r.answer,'Sem motivo':!r.reason&&!r.detail})[filter]));
-if(page===2){data.sort((a,b)=>((a.due||'z')+(a.hour||'z')).localeCompare((b.due||'z')+(b.hour||'z')));calendar(data)}
+let data=rows.filter(r=>(page!==4||group(r)!=='Em aberto')&&(page!==3||r.question)&&(page!==2||acts(r).length||r.due||r.next||group(r)==='Em aberto'||signed(r)&&!active(r))&&(segment==='Todos os segmentos'||r.segment.split(' / ').includes(segment))&&norm(r.name+' '+num(r)).includes(norm(query.trim()))&&(['Todas',group(r),r.stage].includes(filter)||({'Sem data':!schedule(r).length,'Com data':!!schedule(r).length,'Negociações sem data':r.stage==='Negociação'&&!r.due,'Sem resposta':pending(r),'Respondidas':r.answer,'Sem motivo':!r.reason&&!r.detail})[filter]));
+if(page===2){calendar(data);data=data.map(r=>{const ev=schedule(r).sort(byTime)[0];return ev?{...r,due:ev.due,hour:ev.hour,next:ev.title+(schedule(r).length>1?' (+'+(schedule(r).length-1)+')':'')}:r});data.sort((a,b)=>((a.due||'z')+(a.hour||'z')).localeCompare((b.due||'z')+(b.hour||'z')))}
 $('#count').textContent=data.length+' registros';
 $('#list').innerHTML=data.length?`<table><thead><tr><th>Nº</th><th>Empresa</th><th>Etapa</th>${page===3?'<th>Pergunta</th><th>Resposta</th>':'<th>Motivo ou situação</th><th>Próxima ação</th>'}</tr></thead><tbody>${data.map(r=>`<tr data-id="${r.id}"><td>${num(r)}</td><td><button class="link" style="text-align:left;padding:0;color:inherit">${esc(r.name)}</button><small>${esc(r.segment)}</small></td><td><span class="pill ${group(r)==='Fechadas'?'win':r.stage==='Recusada'?'loss':''}">${esc(r.stage)}</span></td>${page===3?`<td>${esc(r.question)}</td><td>${r.answer?esc(r.answer):'<span class="waiting8">Pendente</span>'}</td>`:`<td style="max-width:340px;overflow-wrap:anywhere">${esc(r.reason||r.detail||(page===4||r.stage==='Recusada'?'Motivo não registrado':r.note||'—'))}<small>${esc(r.reason?r.detail:'')} ${esc(r.source)}${r.block?' · Depende de '+esc(r.block):''}</small></td><td>${esc(r.next||'—')}<small style="${late(r)?'color:#b33c30':''}">${date(r.due)} ${esc(r.hour)} ${esc(r.owner)}</small></td>`}</tr>`).join('')}</tbody></table>`:'<p class="dim">'+(rows.length?'Nenhuma empresa para esses filtros.':'Comece em ＋ Nova empresa para cadastrar sua primeira oportunidade.')+'</p>'}
 function go(i,f='Todas'){if(i===2)chosen=today();page=i;query='';segment='Todos os segmentos';filter=f;render();scrollTo(0,0)}
@@ -302,8 +303,8 @@ ${r.note?`<p class="dim">Radar inicial • ${esc(r.note)}</p>`:''}
 ${r.question?`<div class="hint"><strong>Pergunta ${num(r)}</strong><br>${esc(r.question)}</div>`:''}
 ${dossier(r)}${field('answer','area')}<details open><summary>Radar e acompanhamento</summary><div class="fields">${field('rank9',['','Alta','Média','Baixa'])}${field('risk9',['','Alto','Médio','Baixo','A avaliar'])}${field('board9',['','Sim','Não'])}${field('window9')}</div><small>Prazo indicativo não cria compromisso. Para agendar, preencha a data da próxima ação.</small></details><details><summary>Entrevista e atas</summary>${field('interview9','date')}${field('minutes9','area')}</details><div class="fields">${field('name')}${field('segment')}${field('uf',['',...ufs,...(r.uf&&!ufs.includes(r.uf)?[r.uf]:[])])}${field('stage',stages)}${field('reason',['','Comissão','Produto','Condições comerciais','Tecnologia','Operação','Agenda','Aprovação interna','Concorrência','Relacionamento','Atendimento','Sem retorno','Decisão do parceiro','Posicionamento','Reconhecimento da marca','Outro'])}${field('detail','area',true)}${field('source',['','Parceiro','Avaliação pessoal','Equipe interna','Documento','Gustavo'])}${field('owner')}${field('next')}${field('due','date')}${field('hour','time')}<div class="meetbox8">${field('meet','url')}<div class="actions8">${newMeet}<a class="meet8" href="https://meet.google.com/" target="_blank" rel="noopener noreferrer">Criar para depois ↗</a></div><p class="dim">No Meet, escolha “Nova reunião” e “Criar uma reunião para depois”. Cole o link acima e salve.</p></div></div>
 <details ${id?'':'open'}><summary>Dados de contato</summary><div class="fields">${['contact','phone','email','site','city','bank'].map(k=>field(k)).join('')}</div></details>
-${extra(r,field)}${field('log','area')}<details><summary>Histórico de alterações (${r.history.length})</summary>${r.history.map(h=>`<div class="entry"><small>${esc(new Date(h.at).toLocaleString('pt-BR'))} • ${esc(h.user)}</small><br>${esc(h.log)}${h.changes.map(([k,v])=>`<div><b>${esc(labels[k])}</b> • ${esc(k==='mile'?milestones[+v]:k==='ledger'?Object.entries(JSON.parse(v)).map(([m,[n,c]])=>m+' • '+n+' cotas • '+br(c)).join(', ')||'Sem produção':v||'Removido')}</div>`).join('')}</div>`).join('')}</details></div><div class="save flex"><span class="err" id="error"></span><button class="primary push">Salvar alterações</button></div></form>`;
-bind(r);sheet.showModal();sheet.scrollTop=0;let dirty=false;
+${id?'<details><summary>Atividades ('+acts(r).length+')</summary>'+log10([r],'').map(e=>'<div class="entry"><b>'+esc(e.type)+' · '+date(e.due)+' '+esc(e.hour)+'</b> · '+esc(e.status)+'<p>'+esc(e.title)+'</p><small>'+esc(e.note)+'</small></div>').join('')+'<p class="dim">Use o menu Atividades para registrar ou editar.</p></details>':''}${extra(r,field)}${field('log','area')}<details><summary>Histórico de alterações (${r.history.length})</summary>${r.history.map(h=>`<div class="entry"><small>${esc(new Date(h.at).toLocaleString('pt-BR'))} • ${esc(h.user)}</small><br>${esc(h.log)}${h.changes.map(([k,v])=>`<div><b>${esc(labels[k])}</b> • ${esc(k==='mile'?milestones[+v]:k==='ledger'?Object.entries(JSON.parse(v)).map(([m,[n,c]])=>m+' • '+n+' cotas • '+br(c)).join(', ')||'Sem produção':v||'Removido')}</div>`).join('')}</div>`).join('')}</details></div><div class="save flex"><span class="err" id="error"></span><button class="primary push">Salvar alterações</button></div></form>`;
+bind(r);const snap=()=>JSON.stringify([...new FormData($('#editor')),$('#qty').value,$('#amount').value,$('#ref').value]);const original=snap();sheet.showModal();sheet.scrollTop=0;let dirty=false;
 if(day){const due=$('#editor [name=due]');dirty=due.value!==day;due.value=day;$('#editor [name=next]').focus();due.scrollIntoView({block:'center'})}
 $('#editor').oninput=()=>dirty=true;$('#close').onclick=()=>{if(!dirty||confirm('Descartar alterações?'))sheet.close()};sheet.oncancel=e=>{e.preventDefault();$('#close').click()};
 $('#editor').onsubmit=async e=>{e.preventDefault();let x=Object.fromEntries(new FormData(e.target));for(let k in x)x[k]=x[k].trim();if(!x.name){$('#error').textContent='Informe a empresa.';return}
@@ -312,9 +313,155 @@ if(x.meet&&!validMeet(x.meet)){$('#error').textContent='Use um link como https:/
 if([x.goal9,x.term9,x.elapsed9].some(v=>v&&(!Number.isSafeInteger(+v)||+v<0))||+x.elapsed9>+x.term9){$('#error').textContent='Confira a meta e o prazo. Use inteiros positivos e meses decorridos até o prazo.';return}
 if(x.minutes9.split('\n').some(v=>v&&!/^https:\/\/docs\.google\.com\/document\/d\/[\w-]+(?:\/.*)?$/.test(v.trim()))){$('#error').textContent='Cole um link de documento do Google por linha.';return}
 x.minutes9=x.minutes9.split('\n').map(v=>v.trim().split('/').slice(0,6).join('/')).filter(Boolean).join('\n');
-let problem=validate(x,r);if(problem){$('#error').textContent=problem;return}let btn=$('.save button');btn.disabled=true;
-try{let result=await api('save',{...x,id,rev:r.rev});sheet.close();if(page===2&&x.due)chosen=x.due;if(!id){page=1;filter='Todas';segment='Todos os segmentos';query=x.name}start(result)}catch(err){$('#error').textContent=err.message;btn.disabled=false}}
+if(id&&snap()===original){sheet.close();return}let problem=validate(x,r);if(problem){$('#error').textContent=problem;return}let btn=$('.save button');btn.disabled=true;
+try{let result=await api('save',{...x,id,rev:r.rev});sheet.close();if(page===2&&x.due)chosen=x.due;if(!id){page=1;filter='Todas';segment='Todos os segmentos';query=x.name}start(result)}catch(err){$('#error').textContent=err instanceof TypeError?'Sem conexão. Confira a internet e tente salvar novamente.':err.message;btn.disabled=false}}
 }
+const sessionKey='ghunter.tab.10';
+function remember(a){
+ try{if(!a)sessionStorage.removeItem(sessionKey);else sessionStorage.setItem(sessionKey,JSON.stringify({access_token:a.access_token,refresh_token:a.refresh_token,expires_at:a.expires_at,email:a.user?.email||a.email}))}catch{}
+}
+async function renew(){
+ if(account.expires_at<=Date.now()/1000+120){
+ account=await req('/auth/v1/token?grant_type=refresh_token',{refresh_token:account.refresh_token});remember(account)}
+}
+async function restore(rpc){
+ try{
+ const a=JSON.parse(sessionStorage.getItem(sessionKey)||'null');
+ if(!a?.access_token||!a.email)return {setup:false};
+ account=a;await renew();
+ const r=await req(rpc,{},account.access_token);version=r.version;
+ return {user:(account.user?.email||account.email).replace(/@ghunter\.invalid$/,'@ghunter.com.br'),rows:r.registros}
+ }catch{remember(null);account=null;return {setup:false}}
+}
+const types10=['Reunião','Ligação','Visita','Proposta','Cobrança interna','WhatsApp','E-mail','Outro'];
+const acts=r=>Array.isArray(r.events10)?r.events10:[];
+const schedule=r=>[...(r.due?[{id:'next',due:r.due,hour:r.hour,meet:r.meet,title:r.next||'Próxima ação',status:'Agendada',type:'Próxima ação'}]:[]),...acts(r).filter(e=>e.status==='Agendada')];
+const byTime=(a,b)=>(a.due+(a.hour||'z')).localeCompare(b.due+(b.hour||'z'));
+const allEvents=a=>a.flatMap(r=>schedule(r).map(e=>({...e,company:r.id,name:r.name}))).sort(byTime);
+function evtBtn(e){
+ return `<button ${e.id==='next'?'data-id="'+e.company+'"':'data-event="'+esc(e.id)+'" data-company="'+e.company+'"'}><small>${esc(e.hour||'Sem horário')} · ${esc(e.type)}</small><strong>${esc(e.name)}</strong><span>${esc(e.title)}</span></button>`
+}
+async function addChange(r,changes,log){
+ const data={};for(const k of Object.keys(labels))if(k in r)data[k]=r[k];
+ return api('save',{...data,...changes,id:r.id,rev:r.rev,log})
+}
+function openEvent(id,key,day,done=false){
+ const r=rows.find(x=>x.id===id),e=acts(r).find(v=>v.id===key)||{due:day||today(),status:done?'Realizada':'Agendada',type:'Reunião'};
+ if(!r)return;
+ sheet.innerHTML=`<form id="event10"><div class="pad"><div class="flex"><h2>${key?'Atividade':'Nova atividade'}</h2><button type="button" class="push" id="dismiss10">Fechar</button></div>
+ <label>Empresa<select name="company" ${key?'disabled':''}>${rows.map(x=>'<option value="'+x.id+'" '+(x.id===id?'selected':'')+'>'+esc(x.name)+'</option>').join('')}</select></label>
+ <div class="fields"><label>Tipo<select name="type">${opts(types10,e.type)}</select></label><label>Situação<select name="status">${opts(['Agendada','Realizada','Cancelada'],e.status)}</select></label>
+ <label>Data<input type="date" name="due" required value="${esc(e.due)}"></label><label>Hora de Brasília<input type="time" name="hour" value="${esc(e.hour)}"></label></div>
+ <label>Assunto<input name="title" required maxlength="160" value="${esc(e.title)}"></label>
+ <label>Resultado ou observações<textarea name="note" maxlength="2000" rows="3">${esc(e.note)}</textarea></label>
+ <label>Link do Google Meet<input type="url" name="meet" value="${esc(e.meet)}"></label>
+ <div class="actions8">${newMeet}<a class="meet8" href="https://meet.google.com/" target="_blank" rel="noopener noreferrer">Criar para depois ↗</a></div>
+ <p class="dim">Cole o link criado no Google. A atividade fica no Ghunter e não envia convites.</p></div>
+ <div class="save flex"><span class="err" role="alert" id="eventError"></span><button class="primary push">Salvar atividade</button></div></form>`;
+ const f=$('#event10');let dirty=false;f.oninput=()=>dirty=true;
+ $('#dismiss10').onclick=()=>{if(!dirty||confirm('Descartar alterações?'))sheet.close()};
+ sheet.oncancel=ev=>{ev.preventDefault();$('#dismiss10').click()};sheet.showModal();sheet.scrollTop=0;
+ f.onsubmit=async ev=>{
+ ev.preventDefault();const x=Object.fromEntries(new FormData(f)),target=rows.find(a=>a.id===+(x.company||id));delete x.company;
+ for(const k in x)x[k]=x[k].trim();
+ const error=t=>$('#eventError').textContent=t;
+ if(!x.title)return error('Informe o assunto.');
+ if(x.meet&&!validMeet(x.meet))return error('Confira o link do Google Meet.');
+ if(x.status==='Realizada'&&x.due>today())return error('Uma atividade realizada não pode ter data futura.');
+ if(key&&Object.keys(x).every(k=>x[k]===(e[k]||''))){sheet.close();return}
+ x.id=key||crypto.randomUUID();
+ if(x.status==='Agendada'&&x.hour&&allEvents(rows).some(v=>v.id!==x.id&&v.due===x.due&&v.hour===x.hour)&&!confirm('Já existe um compromisso neste horário. Salvar mesmo assim?'))return;
+ const updated=key?acts(target).map(v=>v.id===key?x:v):[...acts(target),x];
+ const btn=f.querySelector('.primary');btn.disabled=true;
+ try{let result=await addChange(target,{events10:updated},x.type+' · '+x.status+' · '+date(x.due)+' '+x.hour+' · '+x.title+(x.note?' — '+x.note:''));sheet.close();chosen=x.due;
+ if(page===2){filter='Todas';segment='Todos os segmentos';query=''}start(result)}
+ catch(err){error(err instanceof TypeError?'Sem conexão. Tente novamente.':err.message);btn.disabled=false}
+ }
+}
+function log10(a,month){
+ const list=a.flatMap(r=>acts(r).map(e=>({...e,company:r.id,name:r.name}))).filter(e=>!month||e.due.startsWith(month));
+ return list.sort((x,y)=>byTime(y,x))
+}
+function activityStats(a,month){
+ const done=log10(a,month).filter(e=>e.status==='Realizada');
+ return 'Atividades realizadas em '+monthName(month)+' • '+done.length+' · Empresas com atividade · '+new Set(done.map(e=>e.company)).size+'. '+distribution(done,e=>e.type).map(([t,n])=>t+' ('+n+')').join(' · ')
+}
+function eventRows(entries){
+ return entries.map(e=>`<button class="row9" data-event="${esc(e.id)}" data-company="${e.company}"><b>${esc(e.name)}<small>${date(e.due)} ${esc(e.hour)}</small></b><span>${esc(e.title)}<small>${esc(e.note)}</small></span><span>${esc(e.type)}<small>${esc(e.status)}</small></span></button>`).join('')||'<p class="dim">Nenhuma atividade registrada.</p>'
+}
+let logMonth='',logType='',logState='',logSearch='';
+function activities(){
+ return `<section class="card radar9"><div class="flex"><h2>Histórico de atividades</h2><button class="primary push" data-add="done">Registrar atividade</button></div><p class="dim">Registre aqui os contatos realizados. A próxima ação da ficha permanece separada.</p><div class="tools"><input type="search" id="actSearch" placeholder="Empresa ou assunto" value="${esc(logSearch)}"><input type="month" aria-label="Mês" id="actMonth" value="${esc(logMonth)}"><select id="actType"><option value="">Todos os tipos</option>${opts(types10,logType)}</select><select id="actState"><option value="">Todas as situações</option>${opts(['Agendada','Realizada','Cancelada'],logState)}</select><button id="actClear">Limpar</button></div><div id="actList"></div></section>`
+}
+function refreshList(){
+ const data=log10(rows,logMonth).filter(e=>(!logType||logType===e.type)&&(!logState||logState===e.status)&&norm(e.name+' '+e.title).includes(norm(logSearch)));
+ $('#actList').innerHTML='<p>'+['Agendada','Realizada','Cancelada'].map(k=>k+' · '+data.filter(e=>e.status===k).length).join('　  ')+'</p>'+eventRows(data)
+}
+function pipeline(){
+ return '<section class="card radar9"><p class="dim">Arraste a empresa ou selecione outra etapa no cartão. Confirme a alteração para atualizar a carteira.</p><div class="board10">'+stages.map((s,i)=>{
+ const a=rows.filter(r=>r.stage===s);return `<section data-lane="${i}"><h3>${s} · ${a.length}</h3>${a.map(r=>`<div class="deal10" draggable="true" data-deal="${r.id}"><button data-id="${r.id}">${esc(r.name)}</button><small>${esc(r.next||r.reason||'Definir ação')}</small><select aria-label="Etapa de ${esc(r.name)}" data-move="${r.id}">${opts(stages,r.stage)}</select></div>`).join('')}</section>`
+ }).join('')+'</div></section>'
+}
+let moving=false;
+async function move10(id,stage){
+ const r=rows.find(v=>v.id===id),select=$('[data-move="'+id+'"]');
+ if(!r||!stages.includes(stage)||r.stage===stage)return;
+ if(select)select.value=r.stage;
+ if(moving)return;
+ if(active(r)&&stage!=='Em operação')return alert('Há vendas lançadas. Revise a produção na ficha.');
+ if(!confirm('Mover '+r.name+' de '+r.stage+' para '+stage+'?'))return;
+ moving=true;
+ try{
+ const scroll=$('.board10').scrollLeft;
+ const result=await addChange(r,{stage,...(r.question===ask(r)?{question:ask({...r,stage})}:{}),...(!signed({stage})?{mile:'0'}:{})},'Etapa anterior • '+r.stage);
+ start(result);if($('.board10'))$('.board10').scrollLeft=scroll
+ }catch(err){alert(err.message)}finally{moving=false}
+}
+function alerts10(){
+ const now=today(),ev=allEvents(rows),entry=(r,detail)=>({company:r.id,name:r.name,id:'next',title:detail});
+ const old=[],unknown=[],behind=[];
+ for(const r of rows){
+ const last=acts(r).filter(e=>e.status==='Realizada'&&e.type!=='Cobrança interna').map(e=>e.due).sort().pop();
+ if(openDeal(r)||signed(r)){
+ if(!last)unknown.push(entry(r,'Sem contato registrado'));
+ else if((Date.parse(now)-Date.parse(last))>=15*86400000)old.push(entry(r,'Último contato em '+date(last)))
+ }
+ if(signed(r)&&+r.goal9&&+r.term9&&+r.elapsed9){
+ const amounts=Object.values(book(r)),sold=sum(amounts,v=>v[1]);
+ if(sold<r.goal9*r.elapsed9/r.term9)behind.push(entry(r,amounts.length?br(sold)+' lançados · verificar ritmo e meses faltantes':'Produção a confirmar · meta de '+br(r.goal9)))
+ }
+ }
+ const groups=[['Hoje',ev.filter(e=>e.due===now)],['Em atraso',ev.filter(e=>e.due<now)],['Próximos 7 dias',ev.filter(e=>e.due>now&&Date.parse(e.due)-Date.parse(now)<=7*86400000)],['Diretoria',rows.filter(board).map(r=>entry(r,r.next))],['Sem contato há 15 dias ou mais',old],['Sem contato registrado',unknown],['Parcerias sem venda lançada',rows.filter(r=>signed(r)&&!active(r)).map(r=>entry(r,r.next))],['Metas a conferir',behind],['Abertas sem data',rows.filter(r=>openDeal(r)&&!schedule(r).length).map(r=>entry(r,r.next))]];
+ return `<section class="card radar9 routine10"><div class="flex"><h2>Minha rotina</h2><button class="push primary" data-add="new">Agendar</button><button data-add="done">Registrar atividade</button></div>
+ <p class="dim">Alertas no sistema · Horário de Brasília. Metas usam o ritmo linear do contrato e os valores lançados. A falta de registros não comprova inatividade.</p>
+ <div class="notice10">${groups.map(([label,items],i)=>`<details ${i<2&&items.length?'open':''}><summary>${label} · ${items.length}</summary>${items.map(e=>`<button ${e.id==='next'?'data-id="'+e.company+'"':'data-company="'+e.company+'" data-event="'+esc(e.id)+'"'}>${esc(e.name)}<small>${esc([e.due?date(e.due):'',e.hour,e.title].filter(Boolean).join(' · '))}</small></button>`).join('')||'<small>Nenhum item.</small>'}</details>`).join('')}</div></section>`
+}
+function wire10(){
+ if(page===8){
+ $('#actSearch').oninput=e=>{logSearch=e.target.value;refreshList()};
+ $('#actMonth').onchange=e=>{logMonth=e.target.value;refreshList()};
+ $('#actType').onchange=e=>{logType=e.target.value;refreshList()};
+ $('#actState').onchange=e=>{logState=e.target.value;refreshList()};
+ $('#actClear').onclick=()=>{logSearch=logMonth=logType=logState='';render()};refreshList()
+ }
+ if(page===7){
+ const box=$('.board10');
+ box.onchange=e=>move10(+e.target.dataset.move,e.target.value);
+ box.ondragstart=e=>{const card=e.target.closest('[data-deal]');if(card)e.dataTransfer.setData('application/x-ghunter',card.dataset.deal)};
+ box.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-ghunter'))e.preventDefault()};
+ box.ondrop=e=>{const col=e.target.closest('[data-lane]');if(col){e.preventDefault();move10(+e.dataTransfer.getData('application/x-ghunter'),stages[+col.dataset.lane])}}
+ }
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('[data-event],[data-add]');if(!b)return;
+ if(!rows.length)return alert('Cadastre uma empresa primeiro.');
+ openEvent(+b.dataset.company||rows[0].id,b.dataset.event,page===2?chosen:today(),b.dataset.add==='done')
+});
+setInterval(()=>{if(account&&page===0&&!sheet.open&&$('.routine10')){
+ const opened=Array.from(document.querySelectorAll('.routine10 details'),d=>d.open);
+ $('.routine10').outerHTML=alerts10();document.querySelectorAll('.routine10 details').forEach((d,i)=>d.open=opened[i])
+}},60000);
+
 api('load').then(start).catch(()=>root.textContent='Inicie o servidor local e abra o endereço indicado no guia.');
 
 
