@@ -1,6 +1,6 @@
 const demo=null;
 const $=s=>document.querySelector(s),root=$('#root'),sheet=$('#sheet'),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;'),norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),date=s=>s?s.split('-').reverse().join('/'):'Sem data',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
-const stages=['Agendamento','Pós-reunião','Negociação','Retomada','Estruturação','Implantação','Em operação','Recusada'],group=r=>stages.slice(5,7).includes(r.stage)?'Fechadas':r.stage==='Recusada'?'Recusadas':'Em aberto',pages=['Hoje','Carteira','Agenda','Entrevistas','Resultados','Produção','Relatórios'],num=r=>String(r.id).padStart(2,'0'),opts=(arr,v)=>arr.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x||'Não informado')}</option>`).join('');
+const stages=['Agendamento','Pós-reunião','Negociação','Retomada','Estruturação','Implantação','Em operação','Recusada'],group=r=>stages.slice(5,7).includes(r.stage)?'Fechadas':r.stage==='Recusada'?'Recusadas':'Em aberto',pages=['Visão geral','Carteira','Agenda','Entrevistas','Resultados','Produção','Relatórios'],num=r=>String(r.id).padStart(2,'0'),opts=(arr,v)=>arr.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x||'Não informado')}</option>`).join('');
 let rows=[],user='',page=0,filter='Todas',query='',segment='Todos os segmentos';
 const base='https://ruibwnajvardznucetcg.supabase.co',pk='sb_publishable_ouaw0CydpWHVYHBA-AFkVQ_dzsqrhdx';
 let account=null,version=0;
@@ -33,10 +33,62 @@ async function api(path,data={}){
  version=res.version;return {user,rows:res.registros}
 }
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
+const paths={
+home:'M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z',
+bag:'M3 7h18v13H3zM8 7V4h8v3M3 12q9 4 18 0M12 12v4',
+date:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 4h1m3 0h1m3 0h1m-9 3h1m3 0h1',
+talk:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
+trend:'M3 19l7-8 4 4 7-10m-6 0h6v6',
+bar:'M4 20V10h3v10zm7 0V4h3v16zm7 0v-7h3v7z',
+file:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6',
+leave:'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
+mail:'M3 5h18v14H3zM3 6l9 7 9-7',
+lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+hide:'M3 3l18 18M9 5a11 11 0 0 1 13 7l-3 4M5 7l-3 5q5 9 14 6',
+arrow:'M4 12h16m-6-6 6 6-6 6',
+plus:'M4 12h16M12 4v16',
+print:'M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zm11-3h1',
+check:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7',
+star:'M12 2l3.1 6.7 7 .9-5.1 5 1.3 7L12 18l-6.3 3.6 1.3-7-5.1-5 7-.9z',
+shield:'M12 2L3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
+close:'M6 6l12 12M18 6L6 18'
+};
+const ico=k=>`<svg class="ic" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
+const brand=`<div class="signature"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><path d="M37 14A18 18 0 1 0 38 19H20V25H30A11.6 11.6 0 1 1 30 14Z" fill="currentColor"/><path d="M21 16 31 6H21z" fill="#f08951"/></svg>Ghunter</div>`;
+function authLayout(){
+ const form=$('.auth'),main=form.parentElement;
+ main.className='gateway';
+ main.insertAdjacentHTML('afterbegin',`<aside class="art">${brand}<div class="caption"><div>Gestão de parceiros</div>Do primeiro contato<br><i>à primeira venda.</i></div></aside>`);
+ form.querySelector('.brand').outerHTML=brand;
+ form.querySelector('h2').insertAdjacentHTML('beforebegin','<div class="kicker">Área privada</div>');
+ form.querySelectorAll('label').forEach(l=>{
+  const input=l.querySelector('input'),pw=input.type==='password',t=document.createElement('span');
+  t.className='entrybox';t.innerHTML=ico(pw?'lock':'mail');l.append(t);t.append(input);input.placeholder=pw?'Digite a senha':'Seu e-mail de acesso';
+  if(pw){const btn=document.createElement('button');btn.type='button';btn.setAttribute('aria-label','Mostrar senha');btn.className='reveal';btn.innerHTML=ico('eye');t.append(btn);
+  btn.onclick=e=>{e.preventDefault();let masked=input.type==='password';input.type=masked?'text':'password';btn.innerHTML=ico(masked?'hide':'eye');btn.setAttribute('aria-label',masked?'Ocultar senha':'Mostrar senha')}}
+ });
+ form.querySelector('.primary').insertAdjacentHTML('beforeend',ico('arrow'));
+ form.insertAdjacentHTML('beforeend',`<div class="privacy">${ico('shield')} Acesso individual e restrito</div>`);
+}
+function shell(){
+ const navs=['home','bag','date','talk','trend','bar','file'];
+ document.querySelectorAll('nav button').forEach((b,i)=>{b.insertAdjacentHTML('afterbegin',ico(navs[i]));if(page===i){b.setAttribute('aria-current','page');b.parentElement.scrollLeft=b.offsetLeft-70}});
+ const tools=$('.title .flex');
+ tools.querySelector('[data-page]').innerHTML=ico('file')+'Relatório';
+ $('#print').innerHTML=ico('print');$('#print').title='Imprimir ou salvar em PDF';$('#print').setAttribute('aria-label',$('#print').title);
+ tools.querySelector('.primary').innerHTML=ico('plus')+'Nova empresa';
+ const exit=$('#out');if(exit)exit.innerHTML=ico('leave')+'Sair';
+ const find=$('#search');find.setAttribute('aria-label','Buscar por empresa ou número');
+ $('#filter').setAttribute('aria-label','Situação');$('#segment').setAttribute('aria-label','Segmento');
+ $('#count').setAttribute('aria-live','polite');
+}
+
 function start(x){
 if(x.change){
  root.innerHTML='<main><form class="card auth"><div class="brand"><em>G</em>hunter</div><h2>Crie sua senha pessoal</h2><p class="dim">Primeiro acesso. Use pelo menos 12 caracteres e escolha uma senha diferente da provisória.</p><label>Nova senha<input required type="password" name="pass" minlength="12" autocomplete="new-password"></label><label>Confirme a nova senha<input required type="password" name="confirm" minlength="12" autocomplete="new-password"></label><p class="err" role="alert"></p><button class="primary">Salvar e entrar</button><button type="button" id="back">Cancelar</button></form></main>';
- $('#back').onclick=()=>{req('/auth/v1/logout?scope=local',{},x.change.access_token).catch(()=>{});start({setup:false})};
+ authLayout();$('#back').onclick=()=>{req('/auth/v1/logout?scope=local',{},x.change.access_token).catch(()=>{});start({setup:false})};
  $('form').onsubmit=async e=>{
   e.preventDefault();const f=e.target,btn=f.querySelector('.primary'),pw=f.pass.value;
   if(pw!==f.confirm.value){$('.err').textContent='As senhas não coincidem.';return}
@@ -51,8 +103,8 @@ if(x.change){
  };return
 }
 if(!x.rows){
-root.innerHTML=`<main><form class="card auth"><div class="brand" aria-label="Ghunter"><em>G</em>hunter<span>.</span></div><h2>${x.setup?'Crie seu acesso local':'Acesse sua carteira'}</h2><p class="dim">${x.setup?'Primeiro acesso • Escolha uma senha de pelo menos 12 caracteres.':'Acesso individual ao Ghunter'}</p><label>Login<input type="email" required minlength="2" name="user" autocomplete="username"></label><label>Senha<input required name="password" type="password" minlength="1" autocomplete="${x.setup?'new':'current'}-password"></label>${x.setup?'<label>Confirme sua senha<input type="password" name="confirm" required></label>':''}<p class="err"></p><button class="primary" style="width:100%">${x.setup?'Criar conta':'Entrar'}</button></form></main>`;
-$('form').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;btn.textContent="Entrando…";let data=Object.fromEntries(new FormData(e.target));try{if(x.setup&&data.confirm!==data.password)throw Error('As senhas não coincidem.');start(await api('login',{...data,setup:x.setup}))}catch(err){btn.disabled=false;btn.textContent='Entrar';$('.err').textContent=err.message}};return}
+root.innerHTML=`<main><form class="card auth"><div class="brand" aria-label="Ghunter"><em>G</em>hunter<span>.</span></div><h2>${x.setup?'Crie seu acesso local':'Acesse sua carteira'}</h2><p class="dim">${x.setup?'Primeiro acesso • Escolha uma senha de pelo menos 12 caracteres.':'Entre com seu login e senha para continuar.'}</p><label>E-mail<input type="email" required minlength="2" name="user" autocomplete="username"></label><label>Senha<input required name="password" type="password" minlength="1" autocomplete="${x.setup?'new':'current'}-password"></label>${x.setup?'<label>Confirme sua senha<input type="password" name="confirm" required></label>':''}<p class="err"></p><button class="primary" style="width:100%">${x.setup?'Criar conta':'Entrar'}</button></form></main>`;
+authLayout();$('form').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button.primary");btn.disabled=true;btn.textContent="Entrando…";let data=Object.fromEntries(new FormData(e.target));try{if(x.setup&&data.confirm!==data.password)throw Error('As senhas não coincidem.');start(await api('login',{...data,setup:x.setup}))}catch(err){btn.disabled=false;btn.textContent='Entrar';$('.err').textContent=err.message}};return}
 rows=x.rows.map(r=>({...r,question:r.question||ask(r)}));user=x.user;render()}
 function ask(r){return group(r)==='Fechadas'?'O que levou o cliente a fechar e qual é o próximo passo?':r.stage==='Recusada'?'Qual foi o motivo da recusa e em que condição vale retomar?':r.stage==='Agendamento'?'O que falta para confirmar a reunião?':'Qual ponto ainda impede o fechamento e quem pode resolvê-lo?'}
 const pending=r=>r.question&&!r.answer,late=r=>r.due&&r.due<today(),pct=(n,d)=>d?(n*100/d).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—';
@@ -69,12 +121,16 @@ function priority(r){
 }
 function control(){
 const won=rows.filter(signed),producers=won.filter(active),queue=rows.filter(r=>priority(r)[0]<5).sort((a,b)=>priority(a)[0]-priority(b)[0]||(a.due||'z').localeCompare(b.due||'z')||potential(b)-potential(a)),open=rows.filter(openDeal),lost=rows.filter(r=>r.stage==='Recusada'),valued=open.filter(potential),vol=sum(rows,r=>sales(r)[1]);
-return `<div class="summary"><div class="tag">Produção declarada pelos canais</div><input type="month" value="${period}" id="period" aria-label="Mês da produção"></div>
-<div class="stats">${[['Crédito vendido',rows.some(r=>book(r)[period])?br(vol):'—',rows.some(r=>book(r)[period])?sum(rows,r=>sales(r)[0])+' cotas no mês':'Sem lançamento'],['Parcerias fechadas',won.length,pct(won.length,won.length+lost.length)+' das decisões'],['Primeira venda registrada',producers.length||'—',won.length-producers.length+' sem venda informada'],['Potencial mensal',valued.length?br(sum(valued,potential)):'—',valued.length+' de '+open.length+' em aberto com estimativa']].map(([title,n,sub])=>`<div class="card metric">${title}<b>${n}</b><small>${sub}</small></div>`).join('')}</div>
-<div class="duo"><section class="card"><div class="flex"><h2>Próximas ações sugeridas</h2><button class="push link" data-page="2">Agenda →</button></div>
-${queue.slice(0,4).map(r=>`<button class="task" data-id="${r.id}"><span class="pill ${priority(r)[0]===0?'urgent':''}">${priority(r)[1]}</span><span>${esc(r.name)}<small>${esc(priority(r)[2])} · ${esc(r.owner||'Sem responsável')}</small></span><span class="push">›</span></button>`).join('')||'<p class="dim">Nenhum compromisso pendente.</p>'}</section>
-<section class="card"><h2>Da parceria à primeira venda</h2><p class="dim">Etapas acumuladas e vendas registradas</p>${[...milestones,'Primeira venda'].map((s,i)=>{const n=won.filter(r=>i===4?active(r):(+r.mile||0)>=i).length;return `<div class="bar"><span class="step">${s}</span><span><i style="width:${100*n/Math.max(1,won.length)}%"></i></span><b>${n}</b></div>`}).join('')}<button class="link" data-page="5">Ver produção por parceiro →</button></section></div>
-<p class="dim">Base inicial de 07/12/2026. O mês selecionado filtra o crédito vendido e as cotas. As parcerias e o potencial refletem a carteira atual. Potencial = vendedores × cotas mensais por vendedor × crédito médio.</p>`
+ const total=rows.length,volume=rows.some(r=>book(r)[period]),pctN=n=>total?n*100/total:0;
+ const kpis=[['bag','Carteira',total,'Empresas cadastradas','Todas'],['talk','Em aberto',open.length,open.filter(r=>r.stage==='Negociação').length+' em negociação','Em aberto'],['check','Fechadas',won.length,won.filter(r=>r.stage==='Em operação').length+' em operação','Fechadas'],['trend','Conversão',pct(won.length,won.length+lost.length),won.length+' de '+(won.length+lost.length)+' decisões','Todas']];
+ return `<div class="boardstats">${kpis.map(([i,t,n,d,f],j)=>`<button class="kpi" data-filter="${f}"><span>${ico(i)}${t}</span><strong>${n}</strong><small>${d}</small></button>`).join('')}</div>
+ <div class="split7"><section class="card agenda7"><div class="flex"><h2>Próximas ações</h2><button class="link push" data-page="2">Ver agenda ${ico('arrow')}</button></div>
+ ${queue.slice(0,4).map(r=>`<button class="task" data-id="${r.id}"><span class="initial">${esc(r.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase())}</span><span class="tasktxt">${esc(r.name)}<small>${esc(priority(r)[2])}</small></span><span class="push pill ${late(r)?'urgent':''}">${esc(r.due?date(r.due).slice(0,5):priority(r)[1])}</span></button>`).join('')||'<p class="dim">Nenhuma ação agendada.</p>'}</section>
+ <section class="card share7"><h2>Carteira por situação</h2><div class="ring7" style="--a:${pctN(open.length)}%;--b:${pctN(open.length+won.length)}%"><div><strong>${total}</strong>empresas</div></div>
+ ${[['Em aberto',open.length],['Fechadas',won.length],['Recusadas',lost.length]].map(([s,n])=>`<button data-filter="${s}"><i></i>${s}<b class="push">${n}</b><small>${pct(n,total)}</small></button>`).join('')}</section></div>
+ <section class="card performance"><div class="flex"><h2>Produção dos parceiros</h2><input type="month" class="push" id="period" value="${period}" aria-label="Mês da produção"></div>
+ <div class="numbers7">${[['Crédito vendido',volume?br(vol):'—',volume?sum(rows,r=>sales(r)[0])+' cotas no mês':'Sem lançamento no mês'],['Primeira venda',producers.length||'—',(won.length-producers.length)+' sem venda registrada'],['Potencial mensal',valued.length?br(sum(valued,potential)):'—',valued.length+' de '+open.length+' em aberto com estimativa']].map(([t,v,d])=>`<div>${t}<strong>${v}</strong><small>${d}</small></div>`).join('')}</div>
+ <details><summary>Etapas de ativação</summary>${[...milestones,'Primeira venda'].map((s,i)=>{const n=won.filter(r=>i===4?active(r):(+r.mile||0)>=i).length;return `<div class="bar"><span class="step">${s}</span><span><i style="width:${100*n/Math.max(1,won.length)}%"></i></span><b>${n}</b></div>`}).join('')}<p class="dim">A seleção do mês se aplica ao crédito e às cotas. O potencial mensal considera vendedores, cotas por vendedor e crédito médio.</p><button class="link" data-page="5">Ver produção por parceiro →</button></details></section>`
 }
 function production(){
 const won=rows.filter(signed);
@@ -164,12 +220,12 @@ $('#web').onclick=()=>downloadFile('Ghunter_'+period+'_'+geo+'.html','<!doctype 
 }
 
 function render(){
-root.innerHTML=`${demo?'<div class="banner">Demonstração • Dados fictícios • Alterações duram até recarregar a página.</div>':''}<header><div class="wrap"><div class="brand" aria-label="Ghunter"><em>G</em>hunter<span>.</span></div><nav>${pages.map((p,i)=>`<button data-page="${i}" class="${page===i?'on':''}">${p}</button>`).join('')}</nav><span class="push muted">${esc(user)}</span>${demo?'':'<button id="out" class="link">Sair</button>'}</div></header>
-<main><div class="printonly">Ghunter</div><div class="title"><div><div class="tag">Consórcios &nbsp; / &nbsp; Base inicial de 07.12.2026</div><h1>${['Gestão de parceiros','Carteira de empresas','Agenda comercial','Entrevistas por empresa','Ganhos e perdas','Ativação e vendas','Relatório executivo'][page]}</h1></div><div class="flex"><button data-page="6" style="display:${page===6?'none':'block'}">Mapa e gráficos</button><button id="print" style="display:${page===6?'none':'block'}">Imprimir / PDF</button><button class="primary" data-id="0">＋ Nova empresa</button></div></div>
-<div id="insights"></div>${page===0?control():page===5?production():page===4?blocks()+reasons():''}<div class="card" ${page>=5?"hidden":""}><div class="flex"><h2>${['Empresas da carteira','Todas as empresas','Próximas ações e pendências','Perguntas do WhatsApp','Decisões por empresa'][page]}</h2><span class="push muted" id="count"></span></div>
+root.innerHTML=`${demo?'<div class="banner">Demonstração • Dados fictícios • Alterações duram até recarregar a página.</div>':''}<header><div class="wrap">${brand}<nav>${pages.map((p,i)=>`<button data-page="${i}" class="${page===i?'on':''}">${p}</button>`).join('')}</nav><span class="push muted">${esc(user)}</span>${demo?'':'<button id="out" class="link">Sair</button>'}</div></header>
+<main><div class="printonly">Ghunter</div><div class="title"><div><div class="tag">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'})}</div><h1>${['Visão geral','Carteira de empresas','Agenda comercial','Entrevistas por empresa','Ganhos e perdas','Ativação e vendas','Relatório executivo'][page]}</h1></div><div class="flex"><button data-page="6" style="display:${page===6?'none':'block'}">Mapa e gráficos</button><button id="print" style="display:${page===6?'none':'block'}">Imprimir / PDF</button><button class="primary" data-id="0">＋ Nova empresa</button></div></div>
+<div id="insights"></div>${page===0?control():page===5?production():page===4?blocks()+reasons():''}<div class="card" ${page>=5?"hidden":""}><div class="flex"><h2>${['Empresas da carteira','Todas as empresas','Próximas ações e pendências','Roteiro de entrevistas','Decisões por empresa'][page]}</h2><span class="push muted" id="count"></span></div>
 <p class="dim">${['Selecione uma empresa para registrar um contato ou alterar a etapa.','O histórico de cada empresa fica disponível na ficha.','As ações com data aparecem primeiro. Abaixo, confira oportunidades em aberto sem data.','Abra uma empresa para registrar a resposta e os próximos passos.','A origem diferencia a avaliação pessoal da justificativa do parceiro.'][page]}</p>
-<div class="tools"><input id="search" placeholder="Buscar por nome ou número" value="${esc(query)}"><select id="filter">${opts(['Todas','Em aberto','Fechadas','Recusadas',...stages,'Sem data','Com data','Negociações sem data','Sem resposta','Respondidas','Sem motivo'],filter)}</select><select id="segment">${opts(['Todos os segmentos',...new Set(rows.flatMap(r=>r.segment.split(' / ')).filter(Boolean))],segment)}</select><button id="clear">Limpar</button></div><div class="scroll" id="list"></div></div><footer class="muted">Ghunter • ${demo?'Prévia local':'Conta individual'}</footer></main>`;
-if(page===6)reportView();if($('#period'))$('#period').onchange=e=>{period=e.target.value||today().slice(0,7);render()};$('#search').oninput=e=>{query=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#segment').onchange=e=>{segment=e.target.value;list()};$('#clear').onclick=()=>go(page);$('#print').onclick=()=>print();if($('#out'))$('#out').onclick=async()=>{sheet.innerHTML='';root.innerHTML='';await api('logout');page=0;query='';filter='Todas';segment='Todos os segmentos';geo='Brasil';kind='Todos';measure='Empresas';period=today().slice(0,7);start({setup:false})};if(page<5)list()}
+<div class="tools"><input id="search" placeholder="Buscar por nome ou número" value="${esc(query)}"><select id="filter">${opts(['Todas','Em aberto','Fechadas','Recusadas',...stages,'Sem data','Com data','Negociações sem data','Sem resposta','Respondidas','Sem motivo'],filter)}</select><select id="segment">${opts(['Todos os segmentos',...new Set(rows.flatMap(r=>r.segment.split(' / ')).filter(Boolean))],segment)}</select><button id="clear">Limpar</button></div><div class="scroll" id="list"></div></div><footer class="muted">Ghunter · Base inicial de 07/12/2026 • ${demo?'Prévia local':'Conta individual'}</footer></main>`;
+shell();if(page===6)reportView();if($('#period'))$('#period').onchange=e=>{period=e.target.value||today().slice(0,7);render()};$('#search').oninput=e=>{query=e.target.value;list()};$('#filter').onchange=e=>{filter=e.target.value;list()};$('#segment').onchange=e=>{segment=e.target.value;list()};$('#clear').onclick=()=>go(page);$('#print').onclick=()=>print();if($('#out'))$('#out').onclick=async()=>{sheet.innerHTML='';root.innerHTML='';await api('logout');page=0;query='';filter='Todas';segment='Todos os segmentos';geo='Brasil';kind='Todos';measure='Empresas';period=today().slice(0,7);start({setup:false})};if(page<5)list()}
 function list(){
 let data=rows.filter(r=>(page!==4||group(r)!=='Em aberto')&&(page!==3||r.question)&&(page!==2||r.due||r.next||group(r)==='Em aberto'||signed(r)&&!active(r))&&(segment==='Todos os segmentos'||r.segment.split(' / ').includes(segment))&&norm(r.name+' '+num(r)).includes(norm(query.trim()))&&(['Todas',group(r),r.stage].includes(filter)||({'Sem data':!r.due,'Com data':!!r.due,'Negociações sem data':r.stage==='Negociação'&&!r.due,'Sem resposta':pending(r),'Respondidas':r.answer,'Sem motivo':!r.reason&&!r.detail})[filter]));
 if(page===2)data.sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
@@ -182,7 +238,7 @@ function edit(id){
 const r=rows.find(a=>a.id===id)||{id:0,rev:0,stage:'Agendamento',history:[]};
 const field=(k,type='text',wide=false)=>{let v=esc(r[k]||''),attr=`name="${k}" maxlength="4000"`;
 return `<label class="${wide?'full':''}">${labels[k]}${Array.isArray(type)?`<select name="${k}">${opts(type,r[k])}</select>`:type==='area'?`<textarea ${attr} rows="3">${v}</textarea>`:`<input ${attr} type="${type}" value="${v}" ${k==='name'?'required':''}>`}</label>`};
-sheet.innerHTML=`<form id="editor"><div class="pad"><div class="flex"><div><div class="tag">${id?'Empresa '+num(r):'Cadastro'}</div><h2>${esc(r.name||'Nova empresa')}</h2></div><button class="push" type="button" id="close">Fechar</button></div>
+sheet.innerHTML=`<form id="editor"><div class="pad"><div class="flex"><div><div class="tag">${id?'Empresa '+num(r):'Cadastro'}</div><h2>${esc(r.name||'Nova empresa')}</h2></div><button class="push" type="button" aria-label="Fechar" id="close">${ico("close")}</button></div>
 ${r.note?`<p class="dim">Radar inicial • ${esc(r.note)}</p>`:''}
 ${r.question?`<div class="hint"><strong>Pergunta ${num(r)}</strong><br>${esc(r.question)}</div>`:''}
 ${field('answer','area')}<div class="fields">${field('name')}${field('segment')}${field('uf',['',...ufs,...(r.uf&&!ufs.includes(r.uf)?[r.uf]:[])])}${field('stage',stages)}${field('reason',['','Comissão','Produto','Condições comerciais','Tecnologia','Operação','Agenda','Aprovação interna','Concorrência','Relacionamento','Atendimento','Sem retorno','Outro'])}${field('detail','area',true)}${field('source',['','Parceiro','Avaliação pessoal','Equipe interna','Documento'])}${field('owner')}${field('next')}${field('due','date')}</div>
@@ -208,3 +264,4 @@ return '<div class="pair">'+['Fechadas','Recusadas'].map(g=>{
  const items=rows.filter(r=>group(r)===g),totals=new Map();
  for(let r of items){const label=r.reason||(r.detail?'Sem categoria':'Sem motivo registrado');totals.set(label,1+(totals.get(label)||0))}
  return '<div class="card"><h2>'+g+' • '+items.length+'</h2><p class="dim">Motivo principal</p>'+[...totals].sort((a,b)=>b[1]-a[1]).map(([s,n])=>'<div class="bar"><div>'+esc(s)+'</div><span><i style="background:'+(g==='Fechadas'?'#b85c2a':'#6f6f6f')+';width:'+100*n/items.length+'%"></i></span><b>'+n+'</b></div>').join('')+'</div>'}).join('')+'</div>'}
+
