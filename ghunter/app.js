@@ -6,7 +6,7 @@ const base='https://ruibwnajvardznucetcg.supabase.co',pk='sb_publishable_ouaw0Cy
 let account=null,version=0;
 async function req(route,body={},token=''){
  const res=await fetch(base+route,{method:'POST',headers:{'Content-Type':'application/json',apikey:pk,...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(45000)});
- if(!res.ok)throw Error(res.status===409?'Outra aba alterou a carteira. Copie sua anotação e entre novamente.':route.includes('token')?'Verifique seu e-mail e senha do CRM.':res.status===403?'Esta conta não tem acesso ao Ghunter.':res.status===401?'Sessão expirada. Entre novamente.':'Não foi possível acessar a carteira. Tente novamente.');
+ if(!res.ok)throw Error(res.status===409?'Outra aba alterou a carteira. Copie sua anotação e entre novamente.':route.includes('token')?'Confira o login e a senha.':res.status===403?'Esta conta não tem acesso ao Ghunter.':res.status===401?'Sessão expirada. Entre novamente.':'Não foi possível acessar a carteira. Tente novamente.');
  return res.status===204?null:res.json()
 }
 async function api(path,data={}){
@@ -14,9 +14,10 @@ async function api(path,data={}){
  if(path==='load')return {setup:false};
  if(path==='logout'){const a=account;account=null;rows=[];if(a)req('/auth/v1/logout?scope=local',{},a.access_token).catch(()=>{});return {}}
  if(path==='login'){
-  const a=await req('/auth/v1/token?grant_type=password',{email:data.user.trim(),password:data.password});
+  const a=await req('/auth/v1/token?grant_type=password',{email:data.user.trim().toLowerCase().replace(/@ghunter\.com\.br$/,"@ghunter.invalid"),password:data.password});
+  if(a.user.email.endsWith('@ghunter.invalid')&&!a.user.user_metadata?.ghunter_changed)return {change:a};
   const r=await req(rpc,{},a.access_token);
-  account=a;version=r.version;return {user:a.user.email,rows:r.registros}
+  account=a;version=r.version;return {user:a.user.email.replace(/@ghunter\.invalid$/,'@ghunter.com.br'),rows:r.registros}
  }
  if(!account)throw Error('Entre novamente.');
  if(account.expires_at<=Date.now()/1000+120)account=await req('/auth/v1/token?grant_type=refresh_token',{refresh_token:account.refresh_token});
@@ -33,8 +34,24 @@ async function api(path,data={}){
 }
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 function start(x){
+if(x.change){
+ root.innerHTML='<main><form class="card auth"><div class="brand"><em>G</em>hunter</div><h2>Crie sua senha pessoal</h2><p class="dim">Primeiro acesso. Use pelo menos 12 caracteres e escolha uma senha diferente da provisória.</p><label>Nova senha<input required type="password" name="pass" minlength="12" autocomplete="new-password"></label><label>Confirme a nova senha<input required type="password" name="confirm" minlength="12" autocomplete="new-password"></label><p class="err" role="alert"></p><button class="primary">Salvar e entrar</button><button type="button" id="back">Cancelar</button></form></main>';
+ $('#back').onclick=()=>{req('/auth/v1/logout?scope=local',{},x.change.access_token).catch(()=>{});start({setup:false})};
+ $('form').onsubmit=async e=>{
+  e.preventDefault();const f=e.target,btn=f.querySelector('.primary'),pw=f.pass.value;
+  if(pw!==f.confirm.value){$('.err').textContent='As senhas não coincidem.';return}
+  btn.disabled=true;$('#back').disabled=true;
+  try{
+   const res=await fetch(base+'/auth/v1/user',{method:'PUT',headers:{'Content-Type':'application/json',apikey:pk,Authorization:'Bearer '+x.change.access_token},body:JSON.stringify({password:pw,data:{ghunter_changed:true}}),signal:AbortSignal.timeout(30000)});
+   if(!res.ok){$('.err').textContent='Confira se a senha é diferente da provisória. Se a sessão expirou, entre novamente.';return}
+   await req('/auth/v1/logout?scope=local',{},x.change.access_token).catch(()=>{});
+   try{start(await api('login',{user:x.change.user.email,password:pw}))}catch{start({setup:false});$('.err').textContent='Senha salva. Entre com a nova senha.'}
+  }catch{$('.err').textContent='Não foi possível confirmar a alteração. Tente entrar novamente.'}
+  finally{btn.disabled=false;if($('#back'))$('#back').disabled=false}
+ };return
+}
 if(!x.rows){
-root.innerHTML=`<main><form class="card auth"><div class="brand" aria-label="Ghunter"><em>G</em>hunter<span>.</span></div><h2>${x.setup?'Crie seu acesso local':'Acesse sua carteira'}</h2><p class="dim">${x.setup?'Primeiro acesso • Escolha uma senha de pelo menos 12 caracteres.':'Acesso restrito · Use sua conta do CRM'}</p><label>E-mail<input type="email" required minlength="2" name="user" autocomplete="username"></label><label>Senha<input required name="password" type="password" minlength="1" autocomplete="${x.setup?'new':'current'}-password"></label>${x.setup?'<label>Confirme sua senha<input type="password" name="confirm" required></label>':''}<p class="err"></p><button class="primary" style="width:100%">${x.setup?'Criar conta':'Entrar'}</button></form></main>`;
+root.innerHTML=`<main><form class="card auth"><div class="brand" aria-label="Ghunter"><em>G</em>hunter<span>.</span></div><h2>${x.setup?'Crie seu acesso local':'Acesse sua carteira'}</h2><p class="dim">${x.setup?'Primeiro acesso • Escolha uma senha de pelo menos 12 caracteres.':'Acesso individual ao Ghunter'}</p><label>Login<input type="email" required minlength="2" name="user" autocomplete="username"></label><label>Senha<input required name="password" type="password" minlength="1" autocomplete="${x.setup?'new':'current'}-password"></label>${x.setup?'<label>Confirme sua senha<input type="password" name="confirm" required></label>':''}<p class="err"></p><button class="primary" style="width:100%">${x.setup?'Criar conta':'Entrar'}</button></form></main>`;
 $('form').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;btn.textContent="Entrando…";let data=Object.fromEntries(new FormData(e.target));try{if(x.setup&&data.confirm!==data.password)throw Error('As senhas não coincidem.');start(await api('login',{...data,setup:x.setup}))}catch(err){btn.disabled=false;btn.textContent='Entrar';$('.err').textContent=err.message}};return}
 rows=x.rows.map(r=>({...r,question:r.question||ask(r)}));user=x.user;render()}
 function ask(r){return group(r)==='Fechadas'?'O que levou o cliente a fechar e qual é o próximo passo?':r.stage==='Recusada'?'Qual foi o motivo da recusa e em que condição vale retomar?':r.stage==='Agendamento'?'O que falta para confirmar a reunião?':'Qual ponto ainda impede o fechamento e quem pode resolvê-lo?'}
